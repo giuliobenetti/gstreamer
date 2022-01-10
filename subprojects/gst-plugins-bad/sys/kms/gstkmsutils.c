@@ -27,6 +27,12 @@
 #include "config.h"
 #endif
 
+#include <stdlib.h>
+#include <stdint.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <xf86drm.h>
+#include <xf86drmMode.h>
 #include <drm_fourcc.h>
 
 #include "gstkmsutils.h"
@@ -35,10 +41,13 @@
 static const struct
 {
   guint32 fourcc;
+  guint64 modifier;
   GstVideoFormat format;
 } format_map[] = {
 #define DEF_FMT(fourcc, fmt) \
-  { DRM_FORMAT_##fourcc,GST_VIDEO_FORMAT_##fmt }
+  { DRM_FORMAT_##fourcc, 0, GST_VIDEO_FORMAT_##fmt }
+#define DEF_FMT_EXT(fourcc, mod, fmt) \
+  { DRM_FORMAT_##fourcc, DRM_FORMAT_MOD_##mod, GST_VIDEO_FORMAT_##fmt }
 
   /* Keep sorted by decreasing quality, refer to GST_VIDEO_FORMATS_ALL order
    * if unsure */  
@@ -82,17 +91,18 @@ static const struct
   DEF_FMT (RGB565, RGB16),
   DEF_FMT (BGR565, BGR16),
 
+  DEF_FMT_EXT (NV12, ALLWINNER_TILED, NV12_32L32),
 #undef DEF_FMT
 };
 /* *INDENT-ON* */
 
 GstVideoFormat
-gst_video_format_from_drm (guint32 drmfmt)
+gst_video_format_from_drm (guint32 drmfmt, guint64 mod)
 {
   gint i;
 
   for (i = 0; i < G_N_ELEMENTS (format_map); i++) {
-    if (format_map[i].fourcc == drmfmt)
+    if (format_map[i].fourcc == drmfmt && format_map[i].modifier == mod)
       return format_map[i].format;
   }
 
@@ -264,4 +274,33 @@ gst_video_calculate_device_ratio (guint dev_width, guint dev_height,
 
   if (dpy_par_d)
     *dpy_par_d = device_par_map[index][windex ^ 1];
+}
+
+/* gst_drm_mode_add_fb2:
+ *
+ * This is the same as drmModeFB2 except that we also expose the modifiers
+ * array. This allow exposing tiled format.
+ */
+gint
+gst_drm_mode_add_fb2 (gint fd, guint32 width, guint32 height,
+    guint32 pixel_format, guint32 bo_handles[4], guint32 pitches[4],
+    guint32 offsets[4], guint64 modifier[4], guint32 * buf_id, guint32 flags)
+{
+  struct drm_mode_fb_cmd2 f;
+
+  memset (&f, 0, sizeof (f));
+  f.width = width;
+  f.height = height;
+  f.pixel_format = pixel_format;
+  f.flags = flags;
+  memcpy (f.handles, bo_handles, 4 * sizeof (bo_handles[0]));
+  memcpy (f.pitches, pitches, 4 * sizeof (pitches[0]));
+  memcpy (f.offsets, offsets, 4 * sizeof (offsets[0]));
+  memcpy (f.modifier, modifier, 4 * sizeof (modifier[0]));
+
+  if (drmIoctl (fd, DRM_IOCTL_MODE_ADDFB2, &f) < 0)
+    return -errno;
+
+  *buf_id = f.fb_id;
+  return 0;
 }

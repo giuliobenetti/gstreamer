@@ -30,7 +30,7 @@
 
 G_BEGIN_DECLS
 
-GstVideoFormat gst_video_format_from_drm (guint32 drmfmt);
+GstVideoFormat gst_video_format_from_drm (guint32 drmfmt, guint64 mod);
 guint32        gst_drm_format_from_video (GstVideoFormat fmt);
 guint32        gst_drm_bpp_from_drm (guint32 drmfmt);
 guint32        gst_drm_height_from_drm (guint32 drmfmt, guint32 height);
@@ -41,6 +41,17 @@ void           gst_video_calculate_device_ratio (guint dev_width,
 						 guint dev_height_mm,
 						 guint * dpy_par_n,
 						 guint * dpy_par_d);
+
+gint          gst_drm_mode_add_fb2 (gint fd,
+                                    guint32 width,
+                                    guint32 height,
+                                    guint32 pixel_format,
+                                    guint32 bo_handles[4],
+                                    guint32 pitches[4],
+                                    guint32 offsets[4],
+                                    guint64 modifier[4],
+                                    guint32 * buf_id,
+                                    guint32 flags);
 
 G_END_DECLS
 

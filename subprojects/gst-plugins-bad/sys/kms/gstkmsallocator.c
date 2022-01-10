@@ -30,6 +30,7 @@
 #include <fcntl.h>
 #include <xf86drm.h>
 #include <xf86drmMode.h>
+#include <drm_fourcc.h>
 #include <stdlib.h>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -355,6 +356,8 @@ gst_kms_allocator_add_fb (GstKMSAllocator * alloc, GstKMSMemory * kmsmem,
   guint32 w, h, fmt;
   guint32 pitches[4] = { 0, };
   guint32 offsets[4] = { 0, };
+  guint64 modifier[4] = { 0, };
+  guint32 flags = 0;
 
   if (kmsmem->fb_id)
     return TRUE;
@@ -364,15 +367,28 @@ gst_kms_allocator_add_fb (GstKMSAllocator * alloc, GstKMSMemory * kmsmem,
   fmt = gst_drm_format_from_video (GST_VIDEO_INFO_FORMAT (vinfo));
 
   for (i = 0; i < num_planes; i++) {
-    pitches[i] = GST_VIDEO_INFO_PLANE_STRIDE (vinfo, i);
+    gint stride;
+
+    stride = GST_VIDEO_INFO_PLANE_STRIDE (vinfo, i);
     offsets[i] = in_offsets[i];
+
+    if (GST_VIDEO_FORMAT_INFO_IS_TILED (vinfo->finfo)) {
+      pitches[i] = GST_VIDEO_TILE_X_TILES (stride)
+          << GST_VIDEO_FORMAT_INFO_TILE_WS (vinfo->finfo);
+      modifier[i] = DRM_FORMAT_MOD_ALLWINNER_TILED;
+    } else {
+      pitches[i] = stride;
+    }
   }
 
   GST_DEBUG_OBJECT (alloc, "bo handles: %d, %d, %d, %d", bo_handles[0],
       bo_handles[1], bo_handles[2], bo_handles[3]);
 
-  ret = drmModeAddFB2 (alloc->priv->fd, w, h, fmt, bo_handles, pitches,
-      offsets, &kmsmem->fb_id, 0);
+  if (GST_VIDEO_FORMAT_INFO_IS_TILED (vinfo->finfo))
+    flags |= DRM_MODE_FB_MODIFIERS;
+
+  ret = gst_drm_mode_add_fb2 (alloc->priv->fd, w, h, fmt, bo_handles, pitches,
+      offsets, modifier, &kmsmem->fb_id, flags);
   if (ret) {
     GST_ERROR_OBJECT (alloc, "Failed to bind to framebuffer: %s (%d)",
         g_strerror (errno), errno);

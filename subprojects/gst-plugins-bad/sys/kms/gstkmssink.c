@@ -843,8 +843,19 @@ ensure_allowed_caps (GstKMSSink * self, drmModeConnector * conn,
     if (conn && self->modesetting_enabled)
       mode = &conn->modes[i];
 
-    for (j = 0; j < plane->count_formats; j++) {
-      fmt = gst_video_format_from_drm (plane->formats[j]);
+    /* FIXME: Quick hack t add NV12 tiled, totally wrong */
+    for (i = 0; i < plane->count_formats + 1; i++) {
+      guint32 fourcc;
+      guint64 modifier = 0;
+
+      if (i == plane->count_formats) {
+        fourcc = DRM_FORMAT_NV12;
+        modifier = DRM_FORMAT_MOD_ALLWINNER_TILED;
+      } else {
+        fourcc = plane->formats[i];
+      }
+
+      fmt = gst_video_format_from_drm (fourcc, modifier);
       if (fmt == GST_VIDEO_FORMAT_UNKNOWN) {
         GST_INFO_OBJECT (self, "ignoring format %" GST_FOURCC_FORMAT,
             GST_FOURCC_ARGS (plane->formats[j]));
